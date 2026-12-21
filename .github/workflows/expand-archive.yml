@@ -1,0 +1,50 @@
+name: Expand repository archive
+
+on:
+  push:
+    paths:
+      - Otter.zip
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  expand-archive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Extract archive and remove it
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          root = Path.cwd().resolve()
+          archive = root / "Otter.zip"
+          if not archive.is_file():
+              raise SystemExit("Otter.zip was not found at the repository root")
+
+          with ZipFile(archive) as zip_file:
+              for member in zip_file.infolist():
+                  destination = (root / member.filename).resolve()
+                  if not destination.is_relative_to(root):
+                      raise SystemExit(f"Archive entry escapes repository root: {member.filename}")
+              zip_file.extractall(root)
+
+          archive.unlink()
+          PY
+
+      - name: Commit extracted files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No extracted changes to commit"
+            exit 0
+          fi
+          git commit -m "Extract repository archive"
+          git push
